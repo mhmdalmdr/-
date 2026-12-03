@@ -494,11 +494,19 @@ class ExampleRobolectricTest {
       .create(com.example.viewmodel.TutorViewModel::class.java)
 
     vm.toggleNightMode(currentlyDark = false)
-    kotlinx.coroutines.delay(150L)
+    repeat(50) {
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      if (repo.settings.first().themeMode == com.example.data.local.AppThemeMode.DARK) return@repeat
+      Thread.sleep(25L)
+    }
     assertEquals(com.example.data.local.AppThemeMode.DARK, repo.settings.first().themeMode)
 
     vm.toggleNightMode(currentlyDark = true)
-    kotlinx.coroutines.delay(150L)
+    repeat(50) {
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      if (repo.settings.first().themeMode == com.example.data.local.AppThemeMode.LIGHT) return@repeat
+      Thread.sleep(25L)
+    }
     assertEquals(com.example.data.local.AppThemeMode.LIGHT, repo.settings.first().themeMode)
     assertEquals("الوضع الليلي", com.example.data.local.AppThemeMode.DARK.titleAr)
   }
@@ -695,5 +703,205 @@ class ExampleRobolectricTest {
       .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }
       .maxOrNull() ?: 0
     assertTrue("Expected multi-page PDF >= ${physicsBook.chapters.size + 1} pages, found $countMatch", countMatch >= physicsBook.chapters.size + 1)
+  }
+
+  @Test
+  fun `revenueCat subscription manager validates api keys evaluates entitlements and initializes safely`() {
+    assertEquals(false, com.example.data.remote.RevenueCatSubscriptionManager.isValidApiKey(""))
+    assertEquals(false, com.example.data.remote.RevenueCatSubscriptionManager.isValidApiKey(com.example.model.REVENUECAT_PLACEHOLDER_KEY))
+    assertEquals(false, com.example.data.remote.RevenueCatSubscriptionManager.isValidApiKey("YOUR_REVENUECAT_KEY"))
+    assertTrue(com.example.data.remote.RevenueCatSubscriptionManager.isValidApiKey("goog_abc123XYZ789"))
+
+    assertEquals(
+      false,
+      com.example.data.remote.RevenueCatSubscriptionManager.evaluateActiveEntitlement(emptyMap())
+    )
+    assertEquals(
+      false,
+      com.example.data.remote.RevenueCatSubscriptionManager.evaluateActiveEntitlement(mapOf("pro" to false))
+    )
+    assertTrue(
+      com.example.data.remote.RevenueCatSubscriptionManager.evaluateActiveEntitlement(mapOf("pro" to true))
+    )
+    assertTrue(
+      com.example.data.remote.RevenueCatSubscriptionManager.evaluateActiveEntitlement(mapOf("premium" to true))
+    )
+    assertTrue(com.example.model.PremiumFeaturesCatalog.benefits.isNotEmpty())
+
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val vm = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(app)
+      .create(com.example.viewmodel.TutorViewModel::class.java)
+    assertEquals(false, vm.subscriptionState.value.isSubscribed)
+  }
+
+  @Test
+  fun `application initializes safely and live voice state updates voice subject and errors`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    assertTrue(app is SudanCertApplication)
+
+    assertEquals("gemini-3.8-live", com.example.model.GEMINI_LIVE_MODEL_NAME)
+    val vm = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(app)
+      .create(com.example.viewmodel.TutorViewModel::class.java)
+
+    assertEquals(com.example.model.LiveVoiceStatus.IDLE, vm.liveVoiceState.value.status)
+    assertEquals(com.example.model.LiveTutorVoice.AOEDE, vm.liveVoiceState.value.selectedVoice)
+    assertEquals("00:00", vm.liveVoiceState.value.formattedDuration)
+
+    vm.selectLiveVoice(com.example.model.LiveTutorVoice.FENRIR)
+    assertEquals(com.example.model.LiveTutorVoice.FENRIR, vm.liveVoiceState.value.selectedVoice)
+
+    vm.selectLiveVoiceSubjectHint("الفيزياء")
+    assertEquals("الفيزياء", vm.liveVoiceState.value.selectedSubjectHint)
+
+    vm.stopLiveVoiceSession(saveSummaryToChat = false)
+    assertEquals(com.example.model.LiveVoiceStatus.IDLE, vm.liveVoiceState.value.status)
+    vm.dismissLiveVoiceError()
+    assertEquals(null, vm.liveVoiceState.value.errorMessage)
+  }
+
+  @Test
+  fun `ask smart teacher supports subject lesson selection and strict sudanese curriculum prompt rules`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val vm = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(app)
+      .create(com.example.viewmodel.TutorViewModel::class.java)
+
+    // Default state has a valid subject & lesson selected
+    assertNotNull(vm.askTeacherState.value.selectedSubject)
+
+    // Selecting History selects the Mahdist Revolution lesson and populates available lessons
+    vm.selectAskTeacherSubject("history")
+    val historyState = vm.askTeacherState.value
+    assertEquals("history", historyState.selectedSubjectId)
+    assertEquals(CurriculumData.mahdistRevolutionLesson.id, historyState.selectedUnitId)
+    assertTrue(historyState.availableLessons.isNotEmpty())
+
+    // Selecting Physics and clearing lesson allows general question in subject
+    vm.selectAskTeacherSubject("physics")
+    assertEquals("physics", vm.askTeacherState.value.selectedSubjectId)
+    vm.selectAskTeacherLesson(null, null)
+    assertEquals(null, vm.askTeacherState.value.selectedUnitId)
+    assertEquals(null, vm.askTeacherState.value.selectedLessonTitle)
+
+    // Preparing context from a subject lesson selects both accurately
+    vm.prepareAskTeacherContext("history", CurriculumData.mahdistRevolutionLesson.id, CurriculumData.mahdistRevolutionLesson.title)
+    val prepared = vm.askTeacherState.value
+    assertEquals("history", prepared.selectedSubjectId)
+    assertEquals(CurriculumData.mahdistRevolutionLesson.id, prepared.selectedUnitId)
+
+    // Verify prompt enforces Sudanese Certificate curriculum and explicit "لا أعرف" anti-hallucination rule
+    val explainPrompt = vm.buildCurriculumTeacherPrompt(
+      subject = prepared.selectedSubject,
+      unit = prepared.selectedUnit,
+      lessonTitle = prepared.selectedLessonTitle,
+      userText = "اشرح الدرس",
+      isExplainLessonRequest = true
+    )
+    assertTrue(explainPrompt.contains("الشهادة الثانوية السودانية فقط"))
+    assertTrue(explainPrompt.contains("لا أعرف"))
+    assertTrue(explainPrompt.contains("أسباب الثورة المهدية"))
+
+    val questionPrompt = vm.buildCurriculumTeacherPrompt(
+      subject = null,
+      unit = null,
+      lessonTitle = null,
+      userText = "ما عاصمة كوكب المريخ؟",
+      isExplainLessonRequest = false
+    )
+    assertTrue(questionPrompt.contains("لا أعرف"))
+    assertTrue(questionPrompt.contains("لا تخترع"))
+
+    vm.updateAskTeacherInput("اشرح لي السبب المباشر للثورة المهدية")
+    assertEquals("اشرح لي السبب المباشر للثورة المهدية", vm.askTeacherState.value.questionInput)
+    vm.clearAskTeacherConversation()
+    assertTrue(vm.askTeacherState.value.messages.isEmpty())
+  }
+
+  @Test
+  fun `student progress chart aggregator computes quiz trend, daily solved counts, streak, and motivation`() {
+    val now = System.currentTimeMillis()
+    val dayMs = 24L * 60L * 60L * 1000L
+
+    val sessions = listOf(
+      com.example.model.PomodoroSessionLog(1L, "الفيزياء", 50, "", now),
+      com.example.model.PomodoroSessionLog(2L, "الكيمياء", 45, "", now - dayMs)
+    )
+    val quizzes = listOf(
+      com.example.model.QuizResultRecord(
+        id = 1L,
+        subjectTitle = "الفيزياء",
+        topic = "الموجات",
+        quizTitle = "اختبار الموجات",
+        totalQuestions = 5,
+        firstTryCorrectCount = 3,
+        guidedCorrectCount = 1,
+        revealedCount = 1,
+        totalWrongAttempts = 2,
+        completedAt = now - (2L * dayMs)
+      ),
+      com.example.model.QuizResultRecord(
+        id = 2L,
+        subjectTitle = "الرياضيات المتخصصة",
+        topic = "التكامل",
+        quizTitle = "اختبار التكامل",
+        totalQuestions = 5,
+        firstTryCorrectCount = 5,
+        guidedCorrectCount = 0,
+        revealedCount = 0,
+        totalWrongAttempts = 0,
+        completedAt = now
+      )
+    )
+
+    val dailyQuiz = com.example.util.StudentProgressChartAggregator.aggregateDailyQuizProgress(quizzes, nowMillis = now)
+    assertEquals(7, dailyQuiz.size)
+    assertEquals(9, dailyQuiz.sumOf { it.questionsSolved })
+
+    val trend = com.example.util.StudentProgressChartAggregator.aggregateRecentQuizTrend(quizzes)
+    assertEquals(2, trend.size)
+    assertTrue(trend[0].masteryPercent < trend[1].masteryPercent)
+    assertEquals(100, trend[1].masteryPercent)
+
+    val streak = com.example.util.StudentProgressChartAggregator.calculateConsecutiveStreakDays(
+      sessions = sessions,
+      results = quizzes,
+      nowMillis = now
+    )
+    assertEquals(3, streak)
+
+    val summary = com.example.util.StudentProgressChartAggregator.buildMotivationalSummary(
+      allSessions = sessions,
+      filteredSessions = sessions,
+      allQuizResults = quizzes,
+      filteredQuizResults = quizzes,
+      nowMillis = now
+    )
+    assertEquals(95, summary.totalStudyMinutes)
+    assertEquals(9, summary.totalSolvedQuestions)
+    assertEquals(10, summary.totalAttemptedQuestions)
+    assertEquals(3, summary.activeStreakDays)
+    assertTrue(summary.overallMasteryPercent >= 80)
+    assertEquals("تقدم متصاعد", summary.badgeLabel)
+
+    val highMasteryQuizzes = quizzes + com.example.model.QuizResultRecord(
+      id = 3L,
+      subjectTitle = "الكيمياء",
+      topic = "الأحماض",
+      quizTitle = "اختبار الأحماض",
+      totalQuestions = 5,
+      firstTryCorrectCount = 5,
+      guidedCorrectCount = 0,
+      revealedCount = 0,
+      totalWrongAttempts = 0,
+      completedAt = now
+    )
+    val highSummary = com.example.util.StudentProgressChartAggregator.buildMotivationalSummary(
+      allSessions = sessions,
+      filteredSessions = sessions,
+      allQuizResults = highMasteryQuizzes,
+      filteredQuizResults = highMasteryQuizzes,
+      nowMillis = now
+    )
+    assertEquals(14, highSummary.totalSolvedQuestions)
+    assertEquals("أداء متفوق", highSummary.badgeLabel)
   }
 }

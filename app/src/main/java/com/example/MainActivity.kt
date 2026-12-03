@@ -46,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.outlined.AutoStories
@@ -91,9 +92,12 @@ import com.example.data.local.AppThemeMode
 import com.example.model.QuizDifficulty
 import com.example.model.Subject
 import com.example.model.Textbook
+import com.example.ui.screens.AskSmartTeacherScreen
 import com.example.ui.screens.ExamTipsScreen
 import com.example.ui.screens.ExamsResourcesScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LiveVoiceConversationScreen
+import com.example.ui.screens.PaywallScreen
 import com.example.ui.screens.PdfReaderScreen
 import com.example.ui.screens.PomodoroTimerScreen
 import com.example.ui.screens.ProgressAssessmentScreen
@@ -193,7 +197,7 @@ class MainActivity : ComponentActivity() {
 fun SudanCertApp(
     viewModel: TutorViewModel
 ) {
-    var currentTab by remember { mutableStateOf(NavigationTab.SMART_ASSISTANT) }
+    var currentTab by remember { mutableStateOf(NavigationTab.HOME) }
     var selectedSubject by remember { mutableStateOf<Subject?>(null) }
     var selectedUnitId by remember { mutableStateOf<String?>(null) }
     var examsInitialSubTab by remember { mutableIntStateOf(0) }
@@ -206,12 +210,18 @@ fun SudanCertApp(
     var isViewingProgress by remember { mutableStateOf(false) }
     var isViewingForum by remember { mutableStateOf(false) }
     var isViewingTeacherTips by remember { mutableStateOf(false) }
+    var isViewingLiveVoice by remember { mutableStateOf(false) }
+    var isViewingAskTeacher by remember { mutableStateOf(false) }
+    var isViewingPaywall by remember { mutableStateOf(false) }
+    var paywallLockedFeature by remember { mutableStateOf<String?>(null) }
+    var pendingUnlockedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var selectedPdfTextbook by remember { mutableStateOf<Textbook?>(null) }
     val studyNotes by viewModel.studyNotes.collectAsStateWithLifecycle()
     val currentStudent by viewModel.currentStudent.collectAsStateWithLifecycle()
     val isSigningIn by viewModel.isSigningIn.collectAsStateWithLifecycle()
     val authError by viewModel.authError.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val subscriptionState by viewModel.subscriptionState.collectAsStateWithLifecycle()
     val pomodoroState by viewModel.pomodoroState.collectAsStateWithLifecycle()
     val pomodoroSessions by viewModel.pomodoroSessions.collectAsStateWithLifecycle()
     val quizResults by viewModel.quizResults.collectAsStateWithLifecycle()
@@ -220,6 +230,41 @@ fun SudanCertApp(
     val teacherTipsRefreshState by viewModel.teacherTipsRefreshState.collectAsStateWithLifecycle()
     val isDarkTheme = sudxIsDarkTheme()
     val context = LocalContext.current
+
+    fun resetOverlays() {
+        selectedSubject = null
+        selectedPdfTextbook = null
+        isViewingSchedule = false
+        isViewingPractice = false
+        isViewingNotes = false
+        isViewingSettings = false
+        isViewingPomodoro = false
+        isViewingStats = false
+        isViewingProgress = false
+        isViewingForum = false
+        isViewingTeacherTips = false
+        isViewingLiveVoice = false
+        isViewingAskTeacher = false
+        isViewingPaywall = false
+    }
+
+    fun openPremiumOrPaywall(featureName: String, onUnlocked: () -> Unit) {
+        if (subscriptionState.isSubscribed) {
+            onUnlocked()
+        } else {
+            resetOverlays()
+            paywallLockedFeature = featureName
+            pendingUnlockedAction = onUnlocked
+            isViewingPaywall = true
+        }
+    }
+
+    fun openPaywallFromUi() {
+        resetOverlays()
+        paywallLockedFeature = null
+        pendingUnlockedAction = null
+        isViewingPaywall = true
+    }
 
     val fabGlowTransition = rememberInfiniteTransition(label = "fab_glow")
     val fabGlowAlpha by fabGlowTransition.animateFloat(
@@ -236,22 +281,14 @@ fun SudanCertApp(
         modifier = Modifier.fillMaxSize(),
         floatingActionButton = {
             // Prominent Floating Action Button (FAB) named 'المعلم الذكي' with SudX Obsidian & Champagne Gold glow
-            if (currentTab != NavigationTab.SMART_ASSISTANT && selectedSubject == null && selectedPdfTextbook == null && !isViewingSchedule && !isViewingPractice && !isViewingNotes && !isViewingSettings && !isViewingPomodoro && !isViewingStats && !isViewingProgress && !isViewingForum && !isViewingTeacherTips) {
+            if (currentTab != NavigationTab.SMART_ASSISTANT && selectedSubject == null && selectedPdfTextbook == null && !isViewingSchedule && !isViewingPractice && !isViewingNotes && !isViewingSettings && !isViewingPomodoro && !isViewingStats && !isViewingProgress && !isViewingForum && !isViewingTeacherTips && !isViewingLiveVoice && !isViewingAskTeacher && !isViewingPaywall) {
                 val fabShape = RoundedCornerShape(18.dp)
                 ExtendedFloatingActionButton(
                     onClick = {
-                        selectedSubject = null
-                        selectedPdfTextbook = null
-                        isViewingSchedule = false
-                        isViewingPractice = false
-                        isViewingNotes = false
-                        isViewingSettings = false
-                        isViewingPomodoro = false
-                        isViewingStats = false
-                        isViewingProgress = false
-                        isViewingForum = false
-                        isViewingTeacherTips = false
-                        currentTab = NavigationTab.SMART_ASSISTANT
+                        openPremiumOrPaywall("المعلم الذكي والتوجيه التفاعلي") {
+                            resetOverlays()
+                            currentTab = NavigationTab.SMART_ASSISTANT
+                        }
                     },
                     containerColor = SudXMidnightNavy,
                     contentColor = SudXGoldTint,
@@ -337,7 +374,7 @@ fun SudanCertApp(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     NavigationTab.entries.forEach { tab ->
-                        val isSelected = currentTab == tab && selectedSubject == null && selectedPdfTextbook == null && !isViewingSchedule && !isViewingPractice && !isViewingNotes && !isViewingSettings && !isViewingPomodoro && !isViewingStats && !isViewingProgress && !isViewingForum && !isViewingTeacherTips
+                        val isSelected = currentTab == tab && selectedSubject == null && selectedPdfTextbook == null && !isViewingSchedule && !isViewingPractice && !isViewingNotes && !isViewingSettings && !isViewingPomodoro && !isViewingStats && !isViewingProgress && !isViewingForum && !isViewingTeacherTips && !isViewingLiveVoice && !isViewingAskTeacher && !isViewingPaywall
                         val itemInteraction = remember { MutableInteractionSource() }
                         val isPressed by itemInteraction.collectIsPressedAsState()
                         val isHovered by itemInteraction.collectIsHoveredAsState()
@@ -407,18 +444,15 @@ fun SudanCertApp(
                                     interactionSource = itemInteraction,
                                     indication = null,
                                     onClick = {
-                                        selectedSubject = null
-                                        selectedPdfTextbook = null
-                                        isViewingSchedule = false
-                                        isViewingPractice = false
-                                        isViewingNotes = false
-                                        isViewingSettings = false
-                                        isViewingPomodoro = false
-                                        isViewingStats = false
-                                        isViewingProgress = false
-                                        isViewingForum = false
-                                        isViewingTeacherTips = false
-                                        currentTab = tab
+                                        if (tab == NavigationTab.SMART_ASSISTANT) {
+                                            openPremiumOrPaywall("المعلم الذكي والتوجيه التفاعلي") {
+                                                resetOverlays()
+                                                currentTab = NavigationTab.SMART_ASSISTANT
+                                            }
+                                        } else {
+                                            resetOverlays()
+                                            currentTab = tab
+                                        }
                                     }
                                 )
                                 .padding(vertical = 4.dp)
@@ -460,12 +494,23 @@ fun SudanCertApp(
 
                             Spacer(modifier = Modifier.height(3.dp))
 
-                            Text(
-                                text = tab.titleAr,
-                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                                color = labelColor,
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (tab == NavigationTab.SMART_ASSISTANT && !subscriptionState.isSubscribed) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = "مقفل للاشتراك",
+                                        tint = SudXChampagneGold,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                }
+                                Text(
+                                    text = tab.titleAr,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = labelColor,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(2.dp))
 
@@ -484,15 +529,51 @@ fun SudanCertApp(
     ) { innerPadding ->
         val screenModifier = Modifier.padding(innerPadding)
 
-        if (selectedPdfTextbook != null) {
+        if (isViewingPaywall) {
+            PaywallScreen(
+                viewModel = viewModel,
+                lockedFeatureName = paywallLockedFeature,
+                onSubscribedUnlocked = {
+                    val action = pendingUnlockedAction
+                    isViewingPaywall = false
+                    paywallLockedFeature = null
+                    pendingUnlockedAction = null
+                    action?.invoke()
+                },
+                onBack = {
+                    isViewingPaywall = false
+                    paywallLockedFeature = null
+                    pendingUnlockedAction = null
+                },
+                modifier = screenModifier
+            )
+        } else if (isViewingLiveVoice) {
+            LiveVoiceConversationScreen(
+                viewModel = viewModel,
+                onBack = {
+                    isViewingLiveVoice = false
+                },
+                modifier = screenModifier
+            )
+        } else if (isViewingAskTeacher) {
+            AskSmartTeacherScreen(
+                viewModel = viewModel,
+                onBack = {
+                    isViewingAskTeacher = false
+                },
+                modifier = screenModifier
+            )
+        } else if (selectedPdfTextbook != null) {
             PdfReaderScreen(
                 textbook = selectedPdfTextbook!!,
                 onBack = { selectedPdfTextbook = null },
                 onAskTeacherAboutBook = { prompt ->
-                    selectedPdfTextbook = null
-                    selectedSubject = null
-                    currentTab = NavigationTab.SMART_ASSISTANT
-                    viewModel.sendMessage(prompt)
+                    openPremiumOrPaywall("المعلم الذكي والتوجيه التفاعلي") {
+                        selectedPdfTextbook = null
+                        selectedSubject = null
+                        currentTab = NavigationTab.SMART_ASSISTANT
+                        viewModel.sendMessage(prompt)
+                    }
                 },
                 modifier = screenModifier
             )
@@ -505,12 +586,14 @@ fun SudanCertApp(
                     selectedUnitId = null
                 },
                 onAskTeacher = { prompt ->
-                    selectedSubject = null
-                    isViewingSchedule = false
-                    isViewingPractice = false
-                    isViewingNotes = false
-                    currentTab = NavigationTab.SMART_ASSISTANT
-                    viewModel.sendMessage(prompt)
+                    openPremiumOrPaywall("المعلم الذكي والتوجيه التفاعلي") {
+                        selectedSubject = null
+                        isViewingSchedule = false
+                        isViewingPractice = false
+                        isViewingNotes = false
+                        currentTab = NavigationTab.SMART_ASSISTANT
+                        viewModel.sendMessage(prompt)
+                    }
                 },
                 onStartSubjectQuiz = { questions ->
                     val subjectTitle = selectedSubject?.title ?: "الشهادة السودانية"
@@ -544,9 +627,16 @@ fun SudanCertApp(
                     isViewingPomodoro = true
                 },
                 onStartAiQuizForTopic = { subjectTitle, topicTitle ->
-                    viewModel.openAiQuizConfigurator(subjectTitle, topicTitle)
+                    openPremiumOrPaywall("مولّد الاختبارات الذكي (AI)") {
+                        viewModel.openAiQuizConfigurator(subjectTitle, topicTitle)
+                        selectedSubject = null
+                        isViewingPractice = true
+                    }
+                },
+                onOpenAskCurriculumTeacher = { subjectId, unitId, lessonTitle ->
+                    viewModel.prepareAskTeacherContext(subjectId, unitId, lessonTitle)
                     selectedSubject = null
-                    isViewingPractice = true
+                    isViewingAskTeacher = true
                 },
                 modifier = screenModifier
             )
@@ -555,9 +645,11 @@ fun SudanCertApp(
                 viewModel = viewModel,
                 onBack = { isViewingPomodoro = false },
                 onAskTeacher = { prompt ->
-                    isViewingPomodoro = false
-                    currentTab = NavigationTab.SMART_ASSISTANT
-                    viewModel.sendMessage(prompt)
+                    openPremiumOrPaywall("المعلم الذكي والتوجيه التفاعلي") {
+                        isViewingPomodoro = false
+                        currentTab = NavigationTab.SMART_ASSISTANT
+                        viewModel.sendMessage(prompt)
+                    }
                 },
                 onOpenStats = {
                     isViewingPomodoro = false
@@ -575,6 +667,10 @@ fun SudanCertApp(
                     }
                     isViewingStats = false
                     isViewingPomodoro = true
+                },
+                onOpenPractice = {
+                    isViewingStats = false
+                    isViewingPractice = true
                 },
                 modifier = screenModifier
             )
@@ -631,9 +727,11 @@ fun SudanCertApp(
             StudyNotesScreen(
                 viewModel = viewModel,
                 onAskTeacherAboutNote = { prompt ->
-                    isViewingNotes = false
-                    currentTab = NavigationTab.SMART_ASSISTANT
-                    viewModel.sendMessage(prompt)
+                    openPremiumOrPaywall("المعلم الذكي والتوجيه التفاعلي") {
+                        isViewingNotes = false
+                        currentTab = NavigationTab.SMART_ASSISTANT
+                        viewModel.sendMessage(prompt)
+                    }
                 },
                 onBack = { isViewingNotes = false },
                 modifier = screenModifier
@@ -648,6 +746,9 @@ fun SudanCertApp(
                 onNavigateToNotes = {
                     isViewingSettings = false
                     isViewingNotes = true
+                },
+                onOpenPaywall = {
+                    openPaywallFromUi()
                 },
                 onBack = { isViewingSettings = false },
                 modifier = screenModifier
@@ -689,9 +790,11 @@ fun SudanCertApp(
                     )
                 },
                 onAskTeacherForAdvice = { prompt ->
-                    isViewingTeacherTips = false
-                    currentTab = NavigationTab.SMART_ASSISTANT
-                    viewModel.sendMessage(prompt)
+                    openPremiumOrPaywall("المعلم الذكي والتوجيه التفاعلي") {
+                        isViewingTeacherTips = false
+                        currentTab = NavigationTab.SMART_ASSISTANT
+                        viewModel.sendMessage(prompt)
+                    }
                 },
                 onBack = { isViewingTeacherTips = false },
                 modifier = screenModifier
@@ -713,7 +816,9 @@ fun SudanCertApp(
                             currentTab = NavigationTab.EXAMS
                         },
                         onNavigateToSmartTeacher = {
-                            currentTab = NavigationTab.SMART_ASSISTANT
+                            openPremiumOrPaywall("المعلم الذكي والتوجيه التفاعلي") {
+                                currentTab = NavigationTab.SMART_ASSISTANT
+                            }
                         },
                         onNavigateToSchedule = {
                             isViewingSchedule = true
@@ -731,17 +836,23 @@ fun SudanCertApp(
                             isViewingStats = true
                         },
                         onNavigateToAiQuiz = {
-                            viewModel.openAiQuizConfigurator()
-                            isViewingPractice = true
+                            openPremiumOrPaywall("مولّد الاختبارات الذكي (AI)") {
+                                viewModel.openAiQuizConfigurator()
+                                isViewingPractice = true
+                            }
                         },
                         quizResultsCount = quizResults.size,
                         quizMasteryPercent = ProgressAssessmentEngine.assessOverallMastery(quizResults),
                         weakTopicsCount = ProgressAssessmentEngine.buildStudyRecommendations(quizResults).size,
                         onNavigateToProgressAssessment = {
-                            isViewingProgress = true
+                            openPremiumOrPaywall("مستشار التقدم وخطة المراجعة الشخصية") {
+                                isViewingProgress = true
+                            }
                         },
                         onNavigateToForum = {
-                            isViewingForum = true
+                            openPremiumOrPaywall("المنتدى الطلابي بالإشراف الذكي") {
+                                isViewingForum = true
+                            }
                         },
                         onNavigateToTeacherTips = {
                             isViewingTeacherTips = true
@@ -757,6 +868,18 @@ fun SudanCertApp(
                         },
                         onGoogleSignIn = {
                             viewModel.signInWithGoogle(context)
+                        },
+                        isSubscribed = subscriptionState.isSubscribed,
+                        onNavigateToPaywall = {
+                            openPaywallFromUi()
+                        },
+                        onNavigateToLiveVoice = {
+                            resetOverlays()
+                            isViewingLiveVoice = true
+                        },
+                        onNavigateToAskSmartTeacher = {
+                            resetOverlays()
+                            isViewingAskTeacher = true
                         },
                         onOpenMahdiyaLesson = {
                             val historySubject = CurriculumData.subjects.find { it.id == "history" }
@@ -795,15 +918,19 @@ fun SudanCertApp(
                             }
                         },
                         onAskTeacherAboutExam = { prompt ->
-                            currentTab = NavigationTab.SMART_ASSISTANT
-                            viewModel.sendMessage(prompt)
+                            openPremiumOrPaywall("المعلم الذكي والتوجيه التفاعلي") {
+                                currentTab = NavigationTab.SMART_ASSISTANT
+                                viewModel.sendMessage(prompt)
+                            }
                         },
                         onOpenPdfTextbook = { book ->
                             selectedPdfTextbook = book
                         },
                         onOpenAiQuizGenerator = {
-                            viewModel.openAiQuizConfigurator()
-                            isViewingPractice = true
+                            openPremiumOrPaywall("مولّد الاختبارات الذكي (AI)") {
+                                viewModel.openAiQuizConfigurator()
+                                isViewingPractice = true
+                            }
                         },
                         teacherTips = teacherTips,
                         featuredTipIndex = featuredTipIndex,
@@ -829,14 +956,28 @@ fun SudanCertApp(
                     )
                 }
                 NavigationTab.SMART_ASSISTANT -> {
-                    TutorChatScreen(
-                        viewModel = viewModel,
-                        isDarkTheme = isDarkTheme,
-                        onToggleNightMode = { viewModel.toggleNightMode(isDarkTheme) },
-                        onOpenNotes = { isViewingNotes = true },
-                        onOpenSettings = { isViewingSettings = true },
-                        modifier = screenModifier
-                    )
+                    if (subscriptionState.isSubscribed) {
+                        TutorChatScreen(
+                            viewModel = viewModel,
+                            isDarkTheme = isDarkTheme,
+                            onToggleNightMode = { viewModel.toggleNightMode(isDarkTheme) },
+                            onOpenNotes = { isViewingNotes = true },
+                            onOpenSettings = { isViewingSettings = true },
+                            onOpenLiveVoice = {
+                                resetOverlays()
+                                isViewingLiveVoice = true
+                            },
+                            modifier = screenModifier
+                        )
+                    } else {
+                        PaywallScreen(
+                            viewModel = viewModel,
+                            lockedFeatureName = "المعلم الذكي والتوجيه التفاعلي",
+                            onSubscribedUnlocked = {},
+                            onBack = { currentTab = NavigationTab.HOME },
+                            modifier = screenModifier
+                        )
+                    }
                 }
             }
         }

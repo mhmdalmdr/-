@@ -74,6 +74,7 @@ fun SubjectDetailScreen(
     onOpenPdfTextbook: ((Textbook) -> Unit)? = null,
     onStartPomodoroForSubject: ((String) -> Unit)? = null,
     onStartAiQuizForTopic: ((subjectTitle: String, topicTitle: String) -> Unit)? = null,
+    onOpenAskCurriculumTeacher: ((subjectId: String, unitId: String, lessonTitle: String) -> Unit)? = null,
     initialSelectedUnitId: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -440,6 +441,34 @@ fun SubjectDetailScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+                        }
+                    }
+                }
+
+                if (onOpenAskCurriculumTeacher != null) {
+                    item {
+                        PremiumActionButton(
+                            onClick = {
+                                onOpenAskCurriculumTeacher(subject.id, currentUnit.id, currentUnit.title)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("subject_ask_curriculum_teacher_btn"),
+                            containerColor = SudXGoldTint,
+                            contentColor = SudXMidnightNavy,
+                            cornerRadius = 14.dp
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SmartToy,
+                                contentDescription = null,
+                                tint = SudXRoyalNavy,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "اشرح واسأل عن هذا الدرس (منهج الشهادة)",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }

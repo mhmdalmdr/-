@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -357,7 +358,8 @@ fun PremiumOutlinedActionButton(
 @Composable
 fun GlassmorphicSmartTeacherCard(
     onNavigateToSmartTeacher: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLocked: Boolean = false
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "ai_teacher_glow")
     val glowPulse by infiniteTransition.animateFloat(
@@ -552,30 +554,41 @@ fun GlassmorphicSmartTeacherCard(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = SudXGoldTint
                             )
-                            // Glassmorphic Online Pill
+                            // Glassmorphic Status Pill
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(SudXEmerald.copy(alpha = 0.20f))
+                                    .background(
+                                        if (isLocked) SudXChampagneGold.copy(alpha = 0.22f) else SudXEmerald.copy(alpha = 0.20f)
+                                    )
                                     .border(
                                         width = 1.dp,
-                                        color = SudXEmerald.copy(alpha = 0.55f),
+                                        color = if (isLocked) SudXChampagneGold.copy(alpha = 0.72f) else SudXEmerald.copy(alpha = 0.55f),
                                         shape = RoundedCornerShape(50)
                                     )
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF4ADE80))
-                                    )
+                                    if (isLocked) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "مقفل للاشتراك",
+                                            tint = SudXChampagneGold,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF4ADE80))
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "متصل للتدريس",
+                                        text = if (isLocked) "مقفل • Pro" else "متصل للتدريس",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFD1FAE5),
+                                        color = if (isLocked) SudXGoldTint else Color(0xFFD1FAE5),
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -648,14 +661,14 @@ fun GlassmorphicSmartTeacherCard(
                         )
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AutoAwesome,
+                            imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.AutoAwesome,
                             contentDescription = null,
                             tint = SudXBronzeGold,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "تحدث مع المعلم الذكي الآن",
+                            text = if (isLocked) "اشترك لفتح المعلم الذكي Pro" else "تحدث مع المعلم الذكي الآن",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = SudXMidnightNavy

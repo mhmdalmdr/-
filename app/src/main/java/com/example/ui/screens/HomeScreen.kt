@@ -31,12 +31,15 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
@@ -44,6 +47,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -132,6 +136,10 @@ fun HomeScreen(
     onToggleNightMode: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
     onGoogleSignIn: () -> Unit = {},
+    isSubscribed: Boolean = false,
+    onNavigateToPaywall: () -> Unit = {},
+    onNavigateToLiveVoice: () -> Unit = {},
+    onNavigateToAskSmartTeacher: () -> Unit = {},
     onOpenMahdiyaLesson: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -393,6 +401,149 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // 1.5 Pro Subscription Status Banner
+        item {
+            PremiumInteractiveCard(
+                onClick = onNavigateToPaywall,
+                cornerRadius = 18.dp,
+                containerColor = if (isSubscribed) sudxEmeraldSoftBg() else sudxGoldTintBg(),
+                borderColor = if (isSubscribed) SudXEmerald.copy(alpha = 0.55f) else sudxGoldBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .testTag("home_subscription_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isSubscribed) SudXEmerald else SudXMidnightNavy),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WorkspacePremium,
+                            contentDescription = "اشتراك المعلم الذكي Pro",
+                            tint = if (isSubscribed) Color.White else SudXChampagneGold,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isSubscribed) "عضوية المعلم الذكي Pro نشطة" else "ترقية إلى المعلم الذكي Pro",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isSubscribed) {
+                                "جميع ميزات الذكاء الاصطناعي والاختبارات الموجهة مفتوحة لك"
+                            } else {
+                                "بعض المزايا الذكية مقفولة حالياً — اضغط للاشتراك عبر RevenueCat"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isSubscribed) SudXEmerald.copy(alpha = 0.2f) else SudXRoyalNavy)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (isSubscribed) "مفعّل" else "اشترك",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isSubscribed) sudxEmeraldFg() else SudXChampagneGold
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1.7 Flagship Ask Smart Teacher Card (Strict Sudan Certificate Curriculum Q&A & Lesson Explainer)
+        item {
+            PremiumInteractiveCard(
+                onClick = onNavigateToAskSmartTeacher,
+                cornerRadius = 22.dp,
+                containerColor = sudxNavySoftBg(),
+                borderColor = SudXChampagneGold.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .testTag("home_ask_smart_teacher_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(SudXMidnightNavy)
+                            .border(1.2.dp, SudXChampagneGold, RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.School,
+                            contentDescription = "اسأل المعلم الذكي",
+                            tint = SudXChampagneGold,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "اسأل المعلم الذكي",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SudXRoyalNavy)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "منهج الشهادة فقط",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SudXChampagneGold,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "اختر المادة والدرس ليُشرح لك بلغة عربية بسيطة، أو اكتب سؤالك مباشرةً",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 19.sp
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "فتح شاشة اسأل المعلم الذكي",
+                        tint = sudxGoldFg(),
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -764,12 +915,16 @@ fun HomeScreen(
             }
         }
 
-        // 3.8 Study Statistics & Charts Card
+        // 3.8 Study & Question-Solving Progress Vico Charts Card
         item {
-            val hoursBadge = if (loggedStudyMinutes > 0) {
-                com.example.util.StudyStatsAggregator.formatDurationAr(loggedStudyMinutes)
-            } else {
-                "رسوم بيانية تفاعلية"
+            val statsBadge = when {
+                loggedStudyMinutes > 0 && quizResultsCount > 0 ->
+                    "${com.example.util.StudyStatsAggregator.formatDurationAr(loggedStudyMinutes)} • $quizMasteryPercent%"
+                loggedStudyMinutes > 0 ->
+                    com.example.util.StudyStatsAggregator.formatDurationAr(loggedStudyMinutes)
+                quizResultsCount > 0 ->
+                    "$quizMasteryPercent% إتقان الأسئلة"
+                else -> "مخططات Vico"
             }
 
             PremiumInteractiveCard(
@@ -796,7 +951,7 @@ fun HomeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.BarChart,
-                            contentDescription = "إحصائيات المذاكرة",
+                            contentDescription = "تقدم المذاكرة وحل الأسئلة",
                             tint = sudxNavyFg(),
                             modifier = Modifier.size(28.dp)
                         )
@@ -805,7 +960,7 @@ fun HomeScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "إحصائيات المذاكرة",
+                                text = "تقدم المذاكرة وحل الأسئلة",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -819,7 +974,7 @@ fun HomeScreen(
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = hoursBadge,
+                                    text = statsBadge,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = sudxGoldFg(),
                                     fontWeight = FontWeight.Bold,
@@ -829,7 +984,7 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "تابع إجمالي ساعات المذاكرة لكل مادة ومنحنى نشاطك الأسبوعي",
+                            text = "مخططات Vico التفاعلية لساعات المذاكرة وتطوّر حل الأسئلة وإتقان المواد",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 19.sp
@@ -837,7 +992,7 @@ fun HomeScreen(
                     }
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "عرض إحصائيات المذاكرة",
+                        contentDescription = "عرض رسوم التقدم البيانية",
                         tint = sudxNavyFg(),
                         modifier = Modifier.size(20.dp)
                     )
@@ -894,13 +1049,24 @@ fun HomeScreen(
                                     .background(SudXRoyalNavy)
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
-                                Text(
-                                    text = "توجيه ذكي",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SudXChampagneGold,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (!isSubscribed) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "مقفل للاشتراك",
+                                            tint = SudXChampagneGold,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                    }
+                                    Text(
+                                        text = if (isSubscribed) "توجيه ذكي" else "مقفل • Pro",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SudXChampagneGold,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -971,13 +1137,24 @@ fun HomeScreen(
                                     .border(0.8.dp, sudxGoldBorder(), RoundedCornerShape(8.dp))
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
-                                Text(
-                                    text = "إشراف ذكي",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = sudxGoldFg(),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (!isSubscribed) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "مقفل للاشتراك",
+                                            tint = sudxGoldFg(),
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                    }
+                                    Text(
+                                        text = if (isSubscribed) "إشراف ذكي" else "مقفل • Pro",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = sudxGoldFg(),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -1135,10 +1312,87 @@ fun HomeScreen(
             }
         }
 
+        // 3.99 Real-Time Voice Conversation Card (Gemini 3.8 Live API)
+        item {
+            PremiumInteractiveCard(
+                onClick = onNavigateToLiveVoice,
+                cornerRadius = 22.dp,
+                containerColor = sudxEmeraldSoftBg(),
+                borderColor = SudXEmerald.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .testTag("home_live_voice_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(SudXEmerald)
+                            .border(1.2.dp, SudXChampagneGold.copy(alpha = 0.7f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = "المحادثة الصوتية المباشرة",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "المحادثة الصوتية المباشرة",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SudXMidnightNavy)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Gemini Live",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SudXChampagneGold,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "تحدث بصوتك مباشرة مع المعلم الذكي واحصل على شرح وتوجيه صوتي فوري في الوقت الفعلي",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 19.sp
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "بدء المحادثة الصوتية المباشرة",
+                        tint = sudxEmeraldFg(),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
         // 4. Standout Glassmorphic & Glowing AI Teacher Section
         item {
             GlassmorphicSmartTeacherCard(
                 onNavigateToSmartTeacher = onNavigateToSmartTeacher,
+                isLocked = !isSubscribed,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }

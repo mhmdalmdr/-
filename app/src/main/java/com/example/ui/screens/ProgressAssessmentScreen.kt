@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -71,7 +72,9 @@ import com.example.model.Textbook
 import com.example.ui.components.PremiumActionButton
 import com.example.ui.components.PremiumOutlinedActionButton
 import com.example.ui.components.PremiumSurfaceCard
+import com.example.ui.components.SubjectQuizMasteryVicoChart
 import com.example.ui.components.SudXHeaderSurface
+import com.example.ui.components.VicoChartSectionCard
 import com.example.ui.theme.SudXBronzeGold
 import com.example.ui.theme.SudXChampagneGold
 import com.example.ui.theme.SudXCrimson
@@ -85,6 +88,7 @@ import com.example.ui.theme.SudXNavySoft
 import com.example.ui.theme.SudXRoyalNavy
 import com.example.ui.theme.SudXSapphireSlate
 import com.example.ui.theme.SudXSoftGold
+import com.example.ui.theme.sudxEmeraldFg
 import com.example.util.ProgressAssessmentEngine
 import com.example.viewmodel.TutorViewModel
 import java.text.SimpleDateFormat
@@ -390,6 +394,27 @@ fun ProgressAssessmentScreen(
                     }
                 }
             } else {
+                // 2.5 Vico Chart: Subject Mastery Overview
+                if (subjectSummaries.isNotEmpty()) {
+                    item {
+                        VicoChartSectionCard(
+                            icon = Icons.Default.BarChart,
+                            iconTint = sudxEmeraldFg(),
+                            title = "مخطط إتقان حل الأسئلة حسب المادة",
+                            subtitle = "مقارنة مرئية لنسب إتقانك في المواد المختبرة (Vico)",
+                            badgeText = "$overallMastery% إجمالي",
+                            modifier = Modifier.testTag("progress_vico_mastery_chart_card")
+                        ) {
+                            SubjectQuizMasteryVicoChart(
+                                subjectSummaries = subjectSummaries,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(215.dp)
+                            )
+                        }
+                    }
+                }
+
                 // 3. Recommended Study Materials & Reviews Section
                 item {
                     Row(

@@ -1,10 +1,12 @@
 package com.example.viewmodel
 
+import android.app.Activity
 import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CurriculumData
+import com.example.data.remote.RevenueCatSubscriptionManager
 import com.example.data.local.AcademicStream
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppThemeMode
@@ -15,8 +17,16 @@ import com.example.data.local.SettingsRepository
 import com.example.data.local.StudentSettings
 import com.example.data.local.StudyNoteRepository
 import com.example.model.AiStudyPlanUiState
+import com.example.model.AskTeacherGenerationState
+import com.example.model.AskTeacherMessage
+import com.example.model.AskTeacherUiState
 import com.example.model.ChatMessage
+import com.example.model.GEMINI_LIVE_MODEL_NAME
 import com.example.model.GroundingSource
+import com.example.model.LiveTranscriptEntry
+import com.example.model.LiveTutorVoice
+import com.example.model.LiveVoiceStatus
+import com.example.model.LiveVoiceUiState
 import com.example.model.PomodoroPhase
 import com.example.model.PomodoroPreset
 import com.example.model.PomodoroSessionLog
@@ -31,6 +41,8 @@ import com.example.model.QuizResultRecord
 import com.example.model.ExamTip
 import com.example.model.GuidedHintUiState
 import com.example.model.StudyNote
+import com.example.model.SubscriptionPackageUi
+import com.example.model.SubscriptionUiState
 import com.example.model.TeacherTipCategory
 import com.example.model.TeacherTipsRefreshState
 import com.example.model.TutorRole
@@ -43,13 +55,22 @@ import com.example.util.StudentAccount
 import com.example.util.TeacherTipsJsonParser
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.LiveGenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.AudioTranscriptionConfig
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.GenerateContentResponse
+import com.google.firebase.ai.type.LiveSession
+import com.google.firebase.ai.type.PublicPreviewAPI
+import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.SpeechConfig
 import com.google.firebase.ai.type.Tool
+import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.liveAudioConversationConfig
+import com.google.firebase.ai.type.liveGenerationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,6 +130,56 @@ class TutorViewModel(
 
     private val settingsRepository: SettingsRepository by lazy {
         SettingsRepository(application)
+    }
+
+    val subscriptionState: StateFlow<SubscriptionUiState> = RevenueCatSubscriptionManager.state
+
+    private val _liveVoiceState = MutableStateFlow(LiveVoiceUiState())
+    val liveVoiceState: StateFlow<LiveVoiceUiState> = _liveVoiceState.asStateFlow()
+
+    @OptIn(PublicPreviewAPI::class)
+    private var activeLiveSession: LiveSession? = null
+    private var liveVoiceJob: Job? = null
+    private var liveTimerJob: Job? = null
+
+    // --- Ask Smart Teacher (Strict Sudanese Certificate Curriculum Screen) ---
+    private val _askTeacherState = MutableStateFlow(AskTeacherUiState())
+    val askTeacherState: StateFlow<AskTeacherUiState> = _askTeacherState.asStateFlow()
+    private var askTeacherJob: Job? = null
+    private var lastAskTeacherUserPrompt: String? = null
+    private var lastAskTeacherSubjectTitle: String? = null
+    private var lastAskTeacherLessonTitle: String? = null
+    private var lastAskTeacherWasExplain: Boolean = false
+
+    private val curriculumTeacherSystemInstruction = """
+        أنت «المعلم الذكي» المختص حصرياً بمنهج الشهادة الثانوية السودانية (وزارة التربية والتعليم السودانية).
+        التزم بهذه القواعد الصارمة التزاماً كاملاً في كل إجابة:
+        1. استند في جميع شروحاتك وإجاباتك على منهج الشهادة الثانوية السودانية فقط (المقررات العلمية والأدبية والمواد المشتركة لوزارة التربية والتعليم بجمهورية السودان).
+        2. اشرح الدرس وأجب عن سؤال الطالب بلغة عربية فصحى بسيطة وواضحة ومرتبة في نقاط وأمثلة تسهل فهمها على طالب الثانوية.
+        3. قاعدة الصدق الصارمة (ممنوع الاختراع أو التخمين): إذا كان السؤال خارج منهج الشهادة الثانوية السودانية، أو يتناول معلومات غير مقررة في المنهج السوداني، أو لم تكن متأكداً من الإجابة المنهجية الصحيحة بنسبة يقينية، فيجب أن ترد بوضوح وفي بداية إجابتك بعبارة: «لا أعرف» ثم توضّح باختصار في سطر واحد أن هذه النقطة غير متوفرة أو غير مؤكدة ضمن منهج الشهادة السودانية، ولا تخترع أو تخمّن أي معلومة أو قانون أو تاريخ إطلاقاً.
+        4. عند شرح درس محدد من المنهج، لخّص الفكرة الأساسية أولاً بلغة مبسطة، ثم اشرح العناصر الرئيسية خطوة بخطوة، واختم بنصيحة امتحان قصيرة من واقع المنهج السوداني.
+    """.trimIndent()
+
+    private val askCurriculumTeacherModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.8-flash",
+            generationConfig = generationConfig {
+                temperature = 0.25f
+                maxOutputTokens = 1000
+            },
+            systemInstruction = content { text(curriculumTeacherSystemInstruction) }
+        )
+    }
+
+    private val askCurriculumTeacherFallbackModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                temperature = 0.25f
+                maxOutputTokens = 1000
+            },
+            systemInstruction = content { text(curriculumTeacherSystemInstruction) }
+        )
     }
 
     val settings: StateFlow<StudentSettings> = settingsRepository.settings
@@ -535,6 +606,14 @@ class TutorViewModel(
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to hydrate initial settings", e)
+            }
+        }
+
+        // Ensure RevenueCat SDK is initialized (idempotent if Application.onCreate already ran) & sync identity
+        RevenueCatSubscriptionManager.initialize(getApplication())
+        viewModelScope.launch {
+            currentStudent.collect { account ->
+                RevenueCatSubscriptionManager.syncUserIdentity(account?.uid)
             }
         }
     }
@@ -2274,9 +2353,654 @@ class TutorViewModel(
         _teacherTipsRefreshState.value = TeacherTipsRefreshState.Idle
     }
 
+    // --- RevenueCat Subscriptions & Paywall Actions ---
+    fun refreshSubscriptionOfferings() {
+        RevenueCatSubscriptionManager.fetchOfferings()
+    }
+
+    fun purchaseSubscriptionPackage(activity: Activity, packageUi: SubscriptionPackageUi) {
+        RevenueCatSubscriptionManager.purchasePackage(activity, packageUi)
+    }
+
+    fun restorePurchases() {
+        RevenueCatSubscriptionManager.restorePurchases()
+    }
+
+    fun dismissSubscriptionFeedback() {
+        RevenueCatSubscriptionManager.dismissFeedback()
+    }
+
+    // --- Real-Time Voice Conversations (Gemini 3.8 Live API) ---
+    @OptIn(PublicPreviewAPI::class)
+    private fun buildLiveTutorModel(voice: LiveTutorVoice, subjectHint: String?): LiveGenerativeModel {
+        val activeRole = _selectedTutorRole.value
+        val streamTitle = settings.value.academicStream.titleAr
+        val subjectFocus = subjectHint?.takeIf { it.isNotBlank() }?.let { "التركيز الحالي للطالب: مادة $it." }
+            ?: "الطالب يراجع مقررات الشهادة الثانوية السودانية ($streamTitle)."
+
+        val config = liveGenerationConfig {
+            responseModality = ResponseModality.AUDIO
+            temperature = 0.7f
+            speechConfig = SpeechConfig(voice = Voice(voice.voiceId))
+            inputAudioTranscription = AudioTranscriptionConfig()
+            outputAudioTranscription = AudioTranscriptionConfig()
+        }
+
+        val instruction = """
+            ${activeRole.systemInstruction}
+            $subjectFocus
+            أنت الآن في محادثة صوتية مباشرة وفورية (Real-Time Voice) مع طالب الشهادة السودانية.
+            تحدث بوضوح ودفء باللغة العربية المبسطة، وقدّم الشرح خطوة بخطوة بإيجاز صوتي مناسب (15 إلى 35 ثانية في الرد) ثم اطرح سؤالاً سريعاً تتأكد به من فهم الطالب.
+        """.trimIndent()
+
+        return Firebase.ai.liveModel(
+            modelName = GEMINI_LIVE_MODEL_NAME,
+            generationConfig = config,
+            systemInstruction = content { text(instruction) }
+        )
+    }
+
+    fun selectLiveVoice(voice: LiveTutorVoice) {
+        _liveVoiceState.update { it.copy(selectedVoice = voice) }
+    }
+
+    fun selectLiveVoiceSubjectHint(subject: String?) {
+        _liveVoiceState.update { it.copy(selectedSubjectHint = subject) }
+    }
+
+    fun dismissLiveVoiceError() {
+        _liveVoiceState.update {
+            it.copy(
+                errorMessage = null,
+                status = if (it.status == LiveVoiceStatus.ERROR) LiveVoiceStatus.IDLE else it.status
+            )
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    fun startLiveVoiceSession() {
+        val current = _liveVoiceState.value
+        if (current.status == LiveVoiceStatus.CONNECTING || current.status == LiveVoiceStatus.LISTENING) {
+            return
+        }
+
+        liveVoiceJob?.cancel()
+        liveTimerJob?.cancel()
+
+        _liveVoiceState.update {
+            it.copy(
+                status = LiveVoiceStatus.CONNECTING,
+                errorMessage = null,
+                liveInputDraft = "",
+                liveOutputDraft = "",
+                elapsedSeconds = 0
+            )
+        }
+
+        liveVoiceJob = viewModelScope.launch {
+            try {
+                val model = buildLiveTutorModel(
+                    voice = _liveVoiceState.value.selectedVoice,
+                    subjectHint = _liveVoiceState.value.selectedSubjectHint
+                )
+
+                val session = withTimeout(30_000L) {
+                    model.connect()
+                }
+                activeLiveSession = session
+
+                val audioConfig = liveAudioConversationConfig {
+                    enableInterruptions = true
+                    transcriptHandler = { inputTranscription, outputTranscription ->
+                        val userChunk = inputTranscription?.text.orEmpty()
+                        val modelChunk = outputTranscription?.text.orEmpty()
+                        if (userChunk.isNotBlank() || modelChunk.isNotBlank()) {
+                            handleLiveTranscriptionDelta(userChunk, modelChunk)
+                        }
+                    }
+                    goAwayHandler = {
+                        _liveVoiceState.update { state ->
+                            state.copy(
+                                errorMessage = "انتهت مدة الجلسة الصوتية من الخادم، يمكنك إعادة الاتصال فوراً."
+                            )
+                        }
+                    }
+                }
+
+                _liveVoiceState.update {
+                    it.copy(status = LiveVoiceStatus.LISTENING, errorMessage = null)
+                }
+                startLiveVoiceElapsedTimer()
+
+                session.startAudioConversation(audioConfig)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Gemini Live connection timed out", e)
+                cleanupLiveSessionOnly()
+                _liveVoiceState.update {
+                    it.copy(
+                        status = LiveVoiceStatus.ERROR,
+                        errorMessage = "استغرق الاتصال بالمحادثة الصوتية وقتاً طويلاً (30 ثانية). تحقق من الإنترنت وحاول مجدداً."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SecurityException) {
+                Log.e(TAG, "Microphone permission missing for Gemini Live", e)
+                cleanupLiveSessionOnly()
+                _liveVoiceState.update {
+                    it.copy(
+                        status = LiveVoiceStatus.ERROR,
+                        errorMessage = "يلزم منح إذن الميكروفون لبدء المحادثة الصوتية المباشرة."
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini Live voice session failed", e)
+                cleanupLiveSessionOnly()
+                _liveVoiceState.update {
+                    it.copy(
+                        status = LiveVoiceStatus.ERROR,
+                        errorMessage = e.localizedMessage ?: "تعذر بدء المحادثة الصوتية المباشرة مع المعلم الذكي."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun handleLiveTranscriptionDelta(userChunk: String, modelChunk: String) {
+        _liveVoiceState.update { state ->
+            var updatedEntries = state.transcripts
+            var nextInputDraft = state.liveInputDraft
+            var nextOutputDraft = state.liveOutputDraft
+
+            if (userChunk.isNotBlank()) {
+                if (nextOutputDraft.isNotBlank()) {
+                    updatedEntries = updatedEntries + LiveTranscriptEntry(
+                        id = UUID.randomUUID().toString(),
+                        isUser = false,
+                        text = nextOutputDraft.trim()
+                    )
+                    nextOutputDraft = ""
+                }
+                nextInputDraft = appendLiveTranscriptChunk(nextInputDraft, userChunk)
+            }
+
+            if (modelChunk.isNotBlank()) {
+                if (nextInputDraft.isNotBlank()) {
+                    updatedEntries = updatedEntries + LiveTranscriptEntry(
+                        id = UUID.randomUUID().toString(),
+                        isUser = true,
+                        text = nextInputDraft.trim()
+                    )
+                    nextInputDraft = ""
+                }
+                nextOutputDraft = appendLiveTranscriptChunk(nextOutputDraft, modelChunk)
+            }
+
+            state.copy(
+                transcripts = updatedEntries.takeLast(40),
+                liveInputDraft = nextInputDraft,
+                liveOutputDraft = nextOutputDraft
+            )
+        }
+    }
+
+    private fun appendLiveTranscriptChunk(existing: String, incoming: String): String {
+        if (existing.isBlank()) return incoming.trimStart()
+        val needsSpace = !existing.last().isWhitespace() && !incoming.first().isWhitespace() &&
+            incoming.first() !in listOf('،', '؛', '.', '؟', '!', ',')
+        return if (needsSpace) "$existing $incoming" else "$existing$incoming"
+    }
+
+    private fun startLiveVoiceElapsedTimer() {
+        liveTimerJob?.cancel()
+        liveTimerJob = viewModelScope.launch {
+            while (isActive && _liveVoiceState.value.status == LiveVoiceStatus.LISTENING) {
+                delay(1000L)
+                _liveVoiceState.update { it.copy(elapsedSeconds = it.elapsedSeconds + 1) }
+            }
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    fun sendLiveVoiceTextPrompt(promptText: String) {
+        val clean = promptText.trim()
+        if (clean.isEmpty()) return
+        val session = activeLiveSession ?: return
+
+        viewModelScope.launch {
+            try {
+                _liveVoiceState.update { state ->
+                    state.copy(
+                        transcripts = (state.transcripts + LiveTranscriptEntry(
+                            id = UUID.randomUUID().toString(),
+                            isUser = true,
+                            text = clean
+                        )).takeLast(40)
+                    )
+                }
+                session.send(clean)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to send text prompt into LiveSession", e)
+                _liveVoiceState.update {
+                    it.copy(errorMessage = "تعذر إرسال السؤال أثناء الجلسة الصوتية.")
+                }
+            }
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    fun stopLiveVoiceSession(saveSummaryToChat: Boolean = true) {
+        liveTimerJob?.cancel()
+        liveTimerJob = null
+        liveVoiceJob?.cancel()
+        liveVoiceJob = null
+
+        val sessionToClose = activeLiveSession
+        activeLiveSession = null
+
+        // Flush any remaining transcript drafts cleanly
+        _liveVoiceState.update { state ->
+            var entries = state.transcripts
+            if (state.liveInputDraft.isNotBlank()) {
+                entries = entries + LiveTranscriptEntry(
+                    id = UUID.randomUUID().toString(),
+                    isUser = true,
+                    text = state.liveInputDraft.trim()
+                )
+            }
+            if (state.liveOutputDraft.isNotBlank()) {
+                entries = entries + LiveTranscriptEntry(
+                    id = UUID.randomUUID().toString(),
+                    isUser = false,
+                    text = state.liveOutputDraft.trim()
+                )
+            }
+            state.copy(
+                status = LiveVoiceStatus.IDLE,
+                transcripts = entries.takeLast(40),
+                liveInputDraft = "",
+                liveOutputDraft = ""
+            )
+        }
+
+        if (saveSummaryToChat) {
+            val snapshotEntries = _liveVoiceState.value.transcripts
+            if (snapshotEntries.isNotEmpty()) {
+                val summaryBody = buildString {
+                    appendLine("ملخص محادثة صوتية مباشرة (${GEMINI_LIVE_MODEL_NAME}):")
+                    snapshotEntries.takeLast(6).forEach { entry ->
+                        val prefix = if (entry.isUser) "الطالب: " else "المعلم الذكي: "
+                        appendLine("$prefix${entry.text}")
+                    }
+                }.trim()
+                viewModelScope.launch {
+                    runCatching {
+                        chatRepository.saveMessage(
+                            ChatMessage(
+                                id = UUID.randomUUID().toString(),
+                                text = summaryBody,
+                                isUser = false,
+                                tutorRoleName = "المحادثة الصوتية المباشرة",
+                                modelUsed = GEMINI_LIVE_MODEL_NAME
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        if (sessionToClose != null) {
+            viewModelScope.launch {
+                runCatching { sessionToClose.stopAudioConversation() }
+                runCatching { sessionToClose.close() }
+            }
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    private fun cleanupLiveSessionOnly() {
+        liveTimerJob?.cancel()
+        liveTimerJob = null
+        val session = activeLiveSession
+        activeLiveSession = null
+        if (session != null) {
+            viewModelScope.launch {
+                runCatching { session.stopAudioConversation() }
+                runCatching { session.close() }
+            }
+        }
+    }
+
+    // --- Ask Smart Teacher (Strict Sudan Certificate Curriculum Q&A & Lesson Explainer) ---
+    fun selectAskTeacherSubject(subjectId: String?) {
+        val subject = subjectId?.let { id -> CurriculumData.subjects.find { it.id == id } }
+        val defaultUnit = subject?.units?.firstOrNull()
+        val defaultLessonTitle = defaultUnit?.title ?: subject?.let { sub ->
+            CurriculumData.textbooks
+                .filter { it.subjectId == sub.id || it.subjectTitle == sub.title }
+                .flatMap { it.chapters }
+                .firstOrNull()
+        }
+        _askTeacherState.update {
+            it.copy(
+                selectedSubjectId = subject?.id,
+                selectedUnitId = defaultUnit?.id,
+                selectedLessonTitle = defaultLessonTitle
+            )
+        }
+    }
+
+    fun selectAskTeacherLesson(unitId: String?, lessonTitle: String?) {
+        _askTeacherState.update {
+            it.copy(
+                selectedUnitId = unitId,
+                selectedLessonTitle = lessonTitle
+            )
+        }
+    }
+
+    fun prepareAskTeacherContext(subjectId: String?, unitId: String?, lessonTitle: String?) {
+        val subject = subjectId?.let { id -> CurriculumData.subjects.find { it.id == id } }
+        val unit = subject?.units?.find { it.id == unitId || it.title == lessonTitle } ?: subject?.units?.firstOrNull()
+        _askTeacherState.update {
+            it.copy(
+                selectedSubjectId = subject?.id,
+                selectedUnitId = unit?.id,
+                selectedLessonTitle = lessonTitle ?: unit?.title
+            )
+        }
+    }
+
+    fun updateAskTeacherInput(text: String) {
+        _askTeacherState.update { it.copy(questionInput = text) }
+    }
+
+    fun clearAskTeacherConversation() {
+        askTeacherJob?.cancel()
+        lastAskTeacherUserPrompt = null
+        _askTeacherState.update {
+            it.copy(
+                messages = emptyList(),
+                generationState = AskTeacherGenerationState.Idle
+            )
+        }
+    }
+
+    fun explainSelectedCurriculumLesson() {
+        val state = _askTeacherState.value
+        val subject = state.selectedSubject
+        val lessonTitle = state.selectedLessonTitle?.takeIf { it.isNotBlank() }
+            ?: state.selectedUnit?.title
+        if (subject == null && lessonTitle.isNullOrBlank()) {
+            _askTeacherState.update {
+                it.copy(
+                    generationState = AskTeacherGenerationState.Error("يرجى اختيار المادة أو الدرس أولاً لشرحه، أو كتابة سؤالك في الأسفل.")
+                )
+            }
+            return
+        }
+
+        val displayUserText = when {
+            subject != null && !lessonTitle.isNullOrBlank() -> "اشرح لي درس «$lessonTitle» في مادة ${subject.title} بلغة بسيطة."
+            subject != null -> "اشرح لي أهم دروس وأساسيات مادة ${subject.title} في الشهادة السودانية بلغة بسيطة."
+            else -> "اشرح لي درس «$lessonTitle» بلغة بسيطة."
+        }
+        dispatchAskTeacherRequest(
+            displayUserText = displayUserText,
+            isExplainRequest = true
+        )
+    }
+
+    fun askCurriculumTeacherQuestion(customQuestion: String? = null) {
+        val state = _askTeacherState.value
+        val rawQuestion = (customQuestion ?: state.questionInput).trim()
+        if (rawQuestion.isEmpty()) return
+
+        if (customQuestion == null) {
+            _askTeacherState.update { it.copy(questionInput = "") }
+        }
+        dispatchAskTeacherRequest(
+            displayUserText = rawQuestion,
+            isExplainRequest = false
+        )
+    }
+
+    fun retryLastAskTeacherPrompt() {
+        val lastPrompt = lastAskTeacherUserPrompt ?: return
+        runAskTeacherInference(
+            promptText = lastPrompt,
+            subjectTitle = lastAskTeacherSubjectTitle,
+            lessonTitle = lastAskTeacherLessonTitle
+        )
+    }
+
+    fun buildCurriculumTeacherPrompt(
+        subject: com.example.model.Subject?,
+        unit: com.example.model.CurriculumUnit?,
+        lessonTitle: String?,
+        userText: String,
+        isExplainLessonRequest: Boolean
+    ): String {
+        val subjectHeader = subject?.let {
+            "المادة المختارة: ${it.title} (${it.track.titleAr})\nوصف المقرر: ${it.description}"
+        } ?: "المادة المختارة: سؤال عام ضمن منهج الشهادة الثانوية السودانية"
+
+        val unitContext = if (unit != null) {
+            buildString {
+                appendLine("الدرس المختار: ${unit.title}")
+                appendLine("ملخص النقاط الأساسية في المنهج:")
+                unit.keyPoints.forEach { appendLine("- $it") }
+                appendLine("نص المقرر:")
+                appendLine(unit.fullContent)
+                if (unit.examFocus.isNotBlank()) {
+                    appendLine("تركيز الامتحان: ${unit.examFocus}")
+                }
+            }.trim()
+        } else if (!lessonTitle.isNullOrBlank()) {
+            val matchingBookSummaries = subject?.let { sub ->
+                CurriculumData.textbooks
+                    .filter { it.subjectId == sub.id || it.subjectTitle == sub.title }
+                    .flatMap { it.keySummaries }
+                    .distinct()
+            }.orEmpty()
+            buildString {
+                appendLine("الدرس المختار من فهرس الكتاب الوزاري: $lessonTitle")
+                if (matchingBookSummaries.isNotEmpty()) {
+                    appendLine("محاور عامة من الكتاب:")
+                    matchingBookSummaries.forEach { appendLine("- $it") }
+                }
+            }.trim()
+        } else {
+            "لم يحدد الطالب درساً معيناً."
+        }
+
+        val taskDirective = if (isExplainLessonRequest) {
+            "المطلوب: اشرح هذا الدرس للطالب بلغة عربية بسيطة وواضحة ومرتبة حسب منهج الشهادة الثانوية السودانية فقط، وإذا لم يكن للدرس تفاصيل كافية مؤكدة في المنهج فاذكر ما هو مؤكد في المنهج السوداني فقط أو قل «لا أعرف» لما ليس مؤكداً ولا تخترع."
+        } else {
+            "سؤال الطالب: $userText\n\nالمطلوب: أجب عن سؤال الطالب بلغة عربية بسيطة بناءً على منهج الشهادة الثانوية السودانية فقط. إذا كان السؤال خارج منهج الشهادة السودانية أو لا تعرف الإجابة المنهجية المؤكدة، قل «لا أعرف» ولا تخترع إجابة أبداً."
+        }
+
+        return """
+            $subjectHeader
+            $unitContext
+
+            $taskDirective
+        """.trimIndent()
+    }
+
+    private fun dispatchAskTeacherRequest(
+        displayUserText: String,
+        isExplainRequest: Boolean
+    ) {
+        val current = _askTeacherState.value
+        val subject = current.selectedSubject
+        val unit = current.selectedUnit
+        val lessonTitle = current.selectedLessonTitle
+
+        val userMessage = AskTeacherMessage(
+            text = displayUserText,
+            isUser = true,
+            subjectTitle = subject?.title,
+            lessonTitle = lessonTitle
+        )
+
+        _askTeacherState.update { state ->
+            state.copy(
+                messages = state.messages + userMessage,
+                generationState = AskTeacherGenerationState.Loading
+            )
+        }
+
+        val prompt = buildCurriculumTeacherPrompt(
+            subject = subject,
+            unit = unit,
+            lessonTitle = lessonTitle,
+            userText = displayUserText,
+            isExplainLessonRequest = isExplainRequest
+        )
+        lastAskTeacherUserPrompt = prompt
+        lastAskTeacherSubjectTitle = subject?.title
+        lastAskTeacherLessonTitle = lessonTitle
+        lastAskTeacherWasExplain = isExplainRequest
+
+        runAskTeacherInference(
+            promptText = prompt,
+            subjectTitle = subject?.title,
+            lessonTitle = lessonTitle
+        )
+    }
+
+    private fun runAskTeacherInference(
+        promptText: String,
+        subjectTitle: String?,
+        lessonTitle: String?
+    ) {
+        askTeacherJob?.cancel()
+        _askTeacherState.update { it.copy(generationState = AskTeacherGenerationState.Loading) }
+
+        val historyMessages = _askTeacherState.value.messages
+            .dropLast(1) // exclude the latest user turn we are sending now
+            .takeLast(8)
+        val chatHistory = buildList {
+            var lastRole: String? = null
+            for (msg in historyMessages) {
+                val role = if (msg.isUser) "user" else "model"
+                if (role == lastRole || msg.text.isBlank()) continue
+                add(content(role) { text(msg.text) })
+                lastRole = role
+            }
+            if (lastOrNull()?.role == "user") {
+                removeAt(lastIndex)
+            }
+        }
+
+        askTeacherJob = viewModelScope.launch {
+            val responseBuilder = StringBuilder()
+            try {
+                withTimeout(60_000L) {
+                    try {
+                        val chat = askCurriculumTeacherModel.startChat(history = chatHistory)
+                        chat.sendMessageStream(promptText).collect { chunk ->
+                            val text = chunk.text.orEmpty()
+                            if (text.isNotEmpty()) {
+                                responseBuilder.append(text)
+                                _askTeacherState.update {
+                                    it.copy(
+                                        generationState = AskTeacherGenerationState.Streaming(responseBuilder.toString())
+                                    )
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Primary curriculum teacher stream failed, trying fallback", e)
+                    }
+
+                    if (responseBuilder.isBlank()) {
+                        val fallbackChat = askCurriculumTeacherFallbackModel.startChat(history = chatHistory)
+                        val fallbackResponse = fallbackChat.sendMessage(promptText).text.orEmpty()
+                        if (fallbackResponse.isNotBlank()) {
+                            responseBuilder.append(fallbackResponse)
+                        }
+                    }
+                }
+
+                val finalOutput = responseBuilder.toString().trim()
+                if (finalOutput.isNotBlank()) {
+                    val botMsg = AskTeacherMessage(
+                        text = finalOutput,
+                        isUser = false,
+                        subjectTitle = subjectTitle,
+                        lessonTitle = lessonTitle
+                    )
+                    _askTeacherState.update { state ->
+                        state.copy(
+                            messages = state.messages + botMsg,
+                            generationState = AskTeacherGenerationState.Success(finalOutput)
+                        )
+                    }
+                } else {
+                    _askTeacherState.update {
+                        it.copy(
+                            generationState = AskTeacherGenerationState.Error("لم يصل رد من المعلم الذكي. يرجى المحاولة مرة أخرى.")
+                        )
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                val partial = responseBuilder.toString().trim()
+                if (partial.isNotBlank()) {
+                    val botMsg = AskTeacherMessage(
+                        text = partial,
+                        isUser = false,
+                        subjectTitle = subjectTitle,
+                        lessonTitle = lessonTitle
+                    )
+                    _askTeacherState.update { state ->
+                        state.copy(
+                            messages = state.messages + botMsg,
+                            generationState = AskTeacherGenerationState.Success(partial)
+                        )
+                    }
+                } else {
+                    Log.e(TAG, "Ask curriculum teacher timed out", e)
+                    _askTeacherState.update {
+                        it.copy(
+                            generationState = AskTeacherGenerationState.Error("استغرق الشرح وقتاً أطول من المعتاد (60 ثانية). اضغط إعادة المحاولة.")
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Ask curriculum teacher failed", e)
+                _askTeacherState.update {
+                    it.copy(
+                        generationState = AskTeacherGenerationState.Error(
+                            e.localizedMessage ?: "تعذر الاتصال بالمعلم الذكي حالياً. تحقق من الإنترنت وحاول مجدداً."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
         pomodoroTickerJob?.cancel()
         teacherTipsJob?.cancel()
+        askTeacherJob?.cancel()
+        liveTimerJob?.cancel()
+        liveVoiceJob?.cancel()
+        @OptIn(PublicPreviewAPI::class)
+        run {
+            val session = activeLiveSession
+            activeLiveSession = null
+            if (session != null) {
+                runCatching { session.stopAudioConversation() }
+            }
+        }
         super.onCleared()
     }
 }

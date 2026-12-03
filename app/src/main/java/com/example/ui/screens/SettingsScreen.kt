@@ -37,10 +37,12 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -113,6 +115,7 @@ fun SettingsScreen(
     viewModel: TutorViewModel,
     onNavigateToSchedule: () -> Unit,
     onNavigateToNotes: () -> Unit,
+    onOpenPaywall: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -125,6 +128,7 @@ fun SettingsScreen(
     val authError by viewModel.authError.collectAsStateWithLifecycle()
     val authSuccessMessage by viewModel.authSuccessMessage.collectAsStateWithLifecycle()
     val notesCount = viewModel.studyNotes.collectAsStateWithLifecycle().value.size
+    val subscriptionState by viewModel.subscriptionState.collectAsStateWithLifecycle()
 
     var showClearChatDialog by remember { mutableStateOf(false) }
 
@@ -214,6 +218,60 @@ fun SettingsScreen(
                         onSignOutClick = { viewModel.signOutFromGoogle(context) },
                         onDismissFeedback = { viewModel.clearAuthFeedback() }
                     )
+                }
+
+                // 1.5 RevenueCat Subscription Card
+                item {
+                    SettingsSectionTitle(
+                        title = "الاشتراك المميز • المعلم الذكي Pro",
+                        subtitle = "فتح المساعد الذكي ومولّد الاختبارات والمنتدى عبر RevenueCat"
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PremiumSurfaceCard(
+                        cornerRadius = 20.dp,
+                        containerColor = if (subscriptionState.isSubscribed) sudxEmeraldSoftBg() else sudxGoldTintBg(),
+                        borderColor = if (subscriptionState.isSubscribed) SudXEmerald.copy(alpha = 0.55f) else SudXChampagneGold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_subscription_card")
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            SettingsActionRow(
+                                icon = Icons.Default.WorkspacePremium,
+                                iconTint = if (subscriptionState.isSubscribed) sudxEmeraldFg() else sudxGoldFg(),
+                                iconBg = if (subscriptionState.isSubscribed) SudXEmerald.copy(alpha = 0.16f) else SudXRoyalNavy.copy(alpha = 0.12f),
+                                title = if (subscriptionState.isSubscribed) {
+                                    "الاشتراك المميز نشط (${subscriptionState.activePlanTitle ?: "Pro"})"
+                                } else {
+                                    "ترقية إلى المعلم الذكي Pro"
+                                },
+                                subtitle = if (subscriptionState.isSubscribed) {
+                                    "جميع المزايا الذكية مفتوحة • اضغط لعرض التفاصيل"
+                                } else {
+                                    "اشترك لفتح المساعد الذكي والاختبارات الموجهة والمنتدى"
+                                },
+                                onClick = onOpenPaywall,
+                                testTag = "settings_open_paywall_button"
+                            )
+
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+
+                            SettingsActionRow(
+                                icon = Icons.Default.Restore,
+                                iconTint = sudxNavyFg(),
+                                iconBg = sudxNavySoftBg(),
+                                title = "استعادة المشتريات السابقة",
+                                subtitle = subscriptionState.statusMessage
+                                    ?: subscriptionState.errorMessage
+                                    ?: "تحقق من اشتراكات Google Play المرتبطة بحسابك",
+                                onClick = { viewModel.restorePurchases() },
+                                testTag = "settings_restore_purchases_button"
+                            )
+                        }
+                    }
                 }
 
                 // 2. Academic Stream Selector

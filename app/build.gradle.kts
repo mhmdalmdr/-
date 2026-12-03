@@ -122,6 +122,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.vico.compose)
   implementation(libs.vico.compose.m3)
+  implementation(libs.revenuecat.purchases)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HistoryEdu
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lightbulb
@@ -157,6 +158,7 @@ fun TutorChatScreen(
     onToggleNightMode: () -> Unit = {},
     onOpenNotes: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onOpenLiveVoice: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val messages by viewModel.messages.collectAsState()
@@ -359,6 +361,21 @@ fun TutorChatScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+
+                        if (onOpenLiveVoice != null) {
+                            IconButton(
+                                onClick = onOpenLiveVoice,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("chat_live_voice_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.GraphicEq,
+                                    contentDescription = "محادثة صوتية مباشرة",
+                                    tint = SudXChampagneGold
+                                )
+                            }
                         }
 
                         // Toggle Top Options Strip (hidden by default for clean chat space)
